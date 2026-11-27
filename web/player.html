@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LimeTV</title>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
@@ -692,7 +693,19 @@
 
   <script>
     const FIREBASE_URL = 'https://limetv-81936-default-rtdb.firebaseio.com';
-    const OPENSUBTITLES_URL = 'https://rest.opensubtitles.org';
+    const SUBDL_API_KEY = 'subdl_-IfWuz1Yx0qdg3mKNf7S-2HV5FXy7xMscOSuZ9YSSiY';
+    const SUBDL_API_URL = 'https://api.subdl.com/api/v1';
+    const SUBDL_DOWNLOAD_URL = 'https://dl.subdl.com';
+
+    // App stores OpenSubtitles-style 3-letter codes; SubDL wants 2-letter uppercase
+    const SUBDL_LANG_MAP = {
+      eng: 'EN', spa: 'ES', fre: 'FR', ger: 'DE', ita: 'IT', por: 'PT',
+      rus: 'RU', jpn: 'JA', kor: 'KO', chi: 'ZH', ara: 'AR', hin: 'HI',
+    };
+    function toSubdlLang(code) {
+      const c = String(code || '').toLowerCase();
+      return SUBDL_LANG_MAP[c] || c.slice(0, 2).toUpperCase();
+    }
 
     // ── MP4 enhancer ─────────────────────────────────────────────────────────────
     const PROXY_URL = 'https://stream-patching-worker.netlify.app';
@@ -709,6 +722,18 @@
     let subtitleIndexes = {};
 
     const LANG_MAP = {
+      'eng': 'English',
+      'spa': 'Spanish',
+      'fre': 'French',
+      'ger': 'German',
+      'ita': 'Italian',
+      'por': 'Portuguese',
+      'rus': 'Russian',
+      'jpn': 'Japanese',
+      'kor': 'Korean',
+      'chi': 'Chinese',
+      'ara': 'Arabic',
+      'hin': 'Hindi',
       'en': 'English',
       'es': 'Spanish',
       'fr': 'French',
@@ -1370,11 +1395,12 @@
             item.classList.add('active');
             document.getElementById('sub-panel').classList.remove('open');
 
-            if (!data.imdbId) return;
+            if (!data.imdbId) { showPlayerToast('No IMDB ID for this title'); return; }
 
             if (wasActive && subtitleResults[lang] && subtitleResults[lang].length > 1) {
               await cycleSubtitle(data.imdbId, lang, data.season, data.episode, item);
             } else {
+              showPlayerToast('Loading subtitles…');
               const total = await loadSubtitles(data.imdbId, lang, data.season, data.episode, 0);
               if (total > 1) updateSubBadge(item, lang);
             }
@@ -1396,20 +1422,47 @@
     async function loadSubtitles(imdbId, lang, season, episode, index = 0) {
       try {
         if (!subtitleResults[lang]) {
-          const cleanId = imdbId.startsWith('tt') ? imdbId.slice(2) : imdbId;
-          const parts = [];
-          if (episode !== undefined) parts.push(`episode-${episode}`);
-          parts.push(`imdbid-${cleanId}`);
-          if (season !== undefined) parts.push(`season-${season}`);
-          parts.push(`sublanguageid-${lang}`);
-
-          const res = await fetch(`${OPENSUBTITLES_URL}/search/${parts.join('/')}`, {
-            headers: { 'X-User-Agent': 'LimeTV-v1.0' }
+          const params = new URLSearchParams({
+            api_key: SUBDL_API_KEY,
+            imdb_id: imdbId.startsWith('tt') ? imdbId : `tt${imdbId}`,
+            type: (sessionData && sessionData.mediaType === 'tv') ? 'tv' : 'movie',
+            languages: toSubdlLang(lang),
+            subs_per_page: '30',
           });
-          const results = await res.json();
-          if (!Array.isArray(results) || !results.length) return 0;
-          results.sort((a, b) => parseInt(b.SubDownloadsCnt || 0) - parseInt(a.SubDownloadsCnt || 0));
-          subtitleResults[lang] = results.filter(r => r.SubDownloadLink);
+          if (season !== undefined && season !== null) params.set('season_number', season);
+          if (episode !== undefined && episode !== null) params.set('episode_number', episode);
+
+          const res = await fetch(`${SUBDL_API_URL}/subtitles?${params.toString()}`, {
+            headers: { 'Accept': 'application/json' }
+          });
+          if (!res.ok) {
+            console.warn('[Subtitles] search HTTP', res.status);
+            showPlayerToast(`Subtitle search failed (${res.status})`);
+            return 0;
+          }
+          const json = await res.json();
+          let results = (json && Array.isArray(json.subtitles)) ? json.subtitles.filter(r => r.url) : [];
+          if (episode !== undefined && episode !== null) {
+            const single = results.filter(r => !r.full_season);
+            if (single.length) results = single;
+          }
+          if (!results.length) {
+            console.warn('[Subtitles] no results', json);
+            showPlayerToast('No subtitles found');
+            return 0;
+          }
+          const score = r => {
+            const n = (r.release_name || r.name || '').toLowerCase();
+            let s = 0;
+            if (n.includes('web-dl') || n.includes('webdl')) s += 100;
+            else if (n.includes('webrip')) s += 90;
+            else if (n.includes('web')) s += 80;
+            else if (n.includes('bluray') || n.includes('brrip') || n.includes('bdrip')) s += 70;
+            if (n.includes('hdtv')) s -= 100;
+            return s;
+          };
+          results = results.map((r, i) => ({ r, i })).sort((a, b) => (score(b.r) - score(a.r)) || (a.i - b.i)).map(x => x.r);
+          subtitleResults[lang] = results;
           subtitleIndexes[lang] = 0;
         }
 
@@ -1420,13 +1473,23 @@
         subtitleIndexes[lang] = idx;
 
         const sub = allSubs[idx];
-        const dlRes = await fetch(sub.SubDownloadLink);
+        const dlUrl = /^https?:\/\//i.test(sub.url)
+          ? sub.url
+          : SUBDL_DOWNLOAD_URL + (sub.url.startsWith('/') ? '' : '/') + sub.url;
+        const dlRes = await fetch(dlUrl);
+        if (!dlRes.ok) throw new Error(`download HTTP ${dlRes.status}`);
         const buf = await dlRes.arrayBuffer();
-        const text = await decompressGzip(buf);
+        const text = extractSubtitleFromZip(buf, season, episode);
         subtitleCues = parseSRT(text);
+        if (!subtitleCues.length) {
+          showPlayerToast('Subtitle file was empty or unreadable');
+          return allSubs.length;
+        }
+        showPlayerToast(`Subtitles loaded${allSubs.length > 1 ? ` (${idx + 1}/${allSubs.length})` : ''}`);
         return allSubs.length;
       } catch (e) {
         console.warn('[Subtitles]', e);
+        showPlayerToast('Subtitle download failed (see console)');
         return 0;
       }
     }
@@ -1450,6 +1513,29 @@
         itemEl.appendChild(badge);
       }
       badge.textContent = `${(subtitleIndexes[lang] || 0) + 1}/${allSubs.length}`;
+    }
+
+    function decodeSubtitleBytes(bytes) {
+      try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
+      } catch {
+        return new TextDecoder('windows-1252').decode(bytes);
+      }
+    }
+
+    // SubDL serves zip archives; pull out the best .srt/.vtt (parseSRT can't read .ass)
+    function extractSubtitleFromZip(buf, season, episode) {
+      const files = fflate.unzipSync(new Uint8Array(buf));
+      const names = Object.keys(files).filter(n => /\.(srt|vtt)$/i.test(n)).sort();
+      if (!names.length) throw new Error('no .srt/.vtt in archive: ' + Object.keys(files).join(', '));
+      let pick = names[0];
+      if (names.length > 1 && season != null && episode != null) {
+        const s = +season, e = +episode;
+        const re = new RegExp(`(s0*${s}[ ._-]*e0*${e}(?!\\d))|((?<!\\d)0*${s}x0*${e}(?!\\d))`, 'i');
+        const m = names.find(n => re.test(n));
+        if (m) pick = m;
+      }
+      return decodeSubtitleBytes(files[pick]);
     }
 
     async function decompressGzip(buf) {
