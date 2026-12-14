@@ -693,7 +693,36 @@
 
   <script>
     const FIREBASE_URL = 'https://limetv-81936-default-rtdb.firebaseio.com';
-    const SUBDL_API_KEY = 'subdl_-IfWuz1Yx0qdg3mKNf7S-2HV5FXy7xMscOSuZ9YSSiY';
+    const SUBDL_API_KEYS = [
+      'subdl_-IfWuz1Yx0qdg3mKNf7S-2HV5FXy7xMscOSuZ9YSSiY',
+      'subdl_hvUJ06ZwZGP1vmTLt7ooDsYqB32uG_iWBv2Il-JN6gw',
+    ];
+    let subdlKeyIndex = 0; // sticks to the last key that worked
+
+    // Try each key in turn (starting from the last good one) until a request succeeds.
+    // A key "fails" on network error, non-2xx HTTP, or an API-level error (status:false).
+    async function subdlSearch(baseParams) {
+      let lastErr = null;
+      for (let attempt = 0; attempt < SUBDL_API_KEYS.length; attempt++) {
+        const k = (subdlKeyIndex + attempt) % SUBDL_API_KEYS.length;
+        const params = new URLSearchParams(baseParams);
+        params.set('api_key', SUBDL_API_KEYS[k]);
+        try {
+          const res = await fetch(`${SUBDL_API_URL}/subtitles?${params.toString()}`, {
+            headers: { 'Accept': 'application/json' }
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await res.json();
+          if (json && json.status === false) throw new Error(json.error || 'API error');
+          subdlKeyIndex = k;
+          return json;
+        } catch (e) {
+          console.warn(`[Subtitles] key #${k + 1} failed:`, e.message || e);
+          lastErr = e;
+        }
+      }
+      throw lastErr || new Error('All SubDL keys failed');
+    }
     const SUBDL_API_URL = 'https://api.subdl.com/api/v1';
     const SUBDL_DOWNLOAD_URL = 'https://dl.subdl.com';
 
@@ -1423,7 +1452,6 @@
       try {
         if (!subtitleResults[lang]) {
           const params = new URLSearchParams({
-            api_key: SUBDL_API_KEY,
             imdb_id: imdbId.startsWith('tt') ? imdbId : `tt${imdbId}`,
             type: (sessionData && sessionData.mediaType === 'tv') ? 'tv' : 'movie',
             languages: toSubdlLang(lang),
@@ -1432,15 +1460,14 @@
           if (season !== undefined && season !== null) params.set('season_number', season);
           if (episode !== undefined && episode !== null) params.set('episode_number', episode);
 
-          const res = await fetch(`${SUBDL_API_URL}/subtitles?${params.toString()}`, {
-            headers: { 'Accept': 'application/json' }
-          });
-          if (!res.ok) {
-            console.warn('[Subtitles] search HTTP', res.status);
-            showPlayerToast(`Subtitle search failed (${res.status})`);
+          let json;
+          try {
+            json = await subdlSearch(params);
+          } catch (e) {
+            console.warn('[Subtitles] all keys failed', e);
+            showPlayerToast(`Subtitle search failed (${e.message || e})`);
             return 0;
           }
-          const json = await res.json();
           let results = (json && Array.isArray(json.subtitles)) ? json.subtitles.filter(r => r.url) : [];
           if (episode !== undefined && episode !== null) {
             const single = results.filter(r => !r.full_season);
