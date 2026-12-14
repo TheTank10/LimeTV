@@ -701,10 +701,11 @@
 
     // Try each key in turn (starting from the last good one) until a request succeeds.
     // A key "fails" on network error, non-2xx HTTP, or an API-level error (status:false).
-    async function subdlSearch(baseParams) {
+    async function subdlSearch(baseParams, excluded = []) {
       let lastErr = null;
       for (let attempt = 0; attempt < SUBDL_API_KEYS.length; attempt++) {
         const k = (subdlKeyIndex + attempt) % SUBDL_API_KEYS.length;
+        if (excluded.includes(k)) continue;
         const params = new URLSearchParams(baseParams);
         params.set('api_key', SUBDL_API_KEYS[k]);
         try {
@@ -715,7 +716,7 @@
           const json = await res.json();
           if (json && json.status === false) throw new Error(json.error || 'API error');
           subdlKeyIndex = k;
-          return json;
+          return { json, keyIndex: k };
         } catch (e) {
           console.warn(`[Subtitles] key #${k + 1} failed:`, e.message || e);
           lastErr = e;
@@ -1448,7 +1449,9 @@
       }
     }
 
-    async function loadSubtitles(imdbId, lang, season, episode, index = 0) {
+    const subtitleKeyUsed = {}; // lang -> key index that produced subtitleResults[lang]
+
+    async function loadSubtitles(imdbId, lang, season, episode, index = 0, excludedKeys = []) {
       try {
         if (!subtitleResults[lang]) {
           const params = new URLSearchParams({
@@ -1462,7 +1465,9 @@
 
           let json;
           try {
-            json = await subdlSearch(params);
+            const found = await subdlSearch(params, excludedKeys);
+            json = found.json;
+            subtitleKeyUsed[lang] = found.keyIndex;
           } catch (e) {
             console.warn('[Subtitles] all keys failed', e);
             showPlayerToast(`Subtitle search failed (${e.message || e})`);
@@ -1503,8 +1508,24 @@
         const dlUrl = /^https?:\/\//i.test(sub.url)
           ? sub.url
           : SUBDL_DOWNLOAD_URL + (sub.url.startsWith('/') ? '' : '/') + sub.url;
-        const dlRes = await fetch(dlUrl);
-        if (!dlRes.ok) throw new Error(`download HTTP ${dlRes.status}`);
+        let dlRes;
+        try {
+          dlRes = await fetch(dlUrl);
+          if (!dlRes.ok) throw new Error(`download HTTP ${dlRes.status}`);
+        } catch (dlErr) {
+          // SubDL download links are tied to the key used for the search, so a failed
+          // download means that key is bad: drop the cached results and redo the whole
+          // search + download with the next key.
+          const bad = subtitleKeyUsed[lang];
+          const nextExcluded = (bad === undefined || excludedKeys.includes(bad)) ? excludedKeys : [...excludedKeys, bad];
+          console.warn(`[Subtitles] download failed with key #${(bad ?? -1) + 1}:`, dlErr.message || dlErr);
+          if (nextExcluded.length > excludedKeys.length && nextExcluded.length < SUBDL_API_KEYS.length) {
+            delete subtitleResults[lang];
+            return await loadSubtitles(imdbId, lang, season, episode, index, nextExcluded);
+          }
+          throw dlErr;
+        }
+        subdlKeyIndex = subtitleKeyUsed[lang] ?? subdlKeyIndex;
         const buf = await dlRes.arrayBuffer();
         const text = extractSubtitleFromZip(buf, season, episode);
         subtitleCues = parseSRT(text);
