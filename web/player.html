@@ -685,9 +685,9 @@
       <div class="sub-size-section">
         <div class="sub-size-label">Delay</div>
         <div class="sub-size-controls">
-          <button class="sub-size-btn" id="sub-delay-dec" title="Show subtitles earlier (D)">-</button>
-          <span id="sub-delay-display" title="Click to reset" style="display:inline-block;min-width:56px;text-align:center;cursor:pointer">0.0s</span>
-          <button class="sub-size-btn" id="sub-delay-inc" title="Show subtitles later (A)">+</button>
+          <button class="sub-size-btn" id="sub-delay-dec" title="Show subtitles earlier (A)">-</button>
+          <span id="sub-delay-display" title="Click to type a delay in seconds" style="display:inline-block;min-width:56px;text-align:center;cursor:pointer">0.0s</span>
+          <button class="sub-size-btn" id="sub-delay-inc" title="Show subtitles later (D)">+</button>
         </div>
       </div>
     </div>
@@ -1293,7 +1293,7 @@
         if (e.target.tagName === 'INPUT') return;
         if ((e.code === 'KeyA' || e.code === 'KeyD') && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
-          changeSubtitleDelay((e.code === 'KeyA' ? 1 : -1) * (e.shiftKey ? 1 : 0.1));
+          changeSubtitleDelay((e.code === 'KeyD' ? 1 : -1) * (e.shiftKey ? 1 : 0.1));
           return;
         }
         switch (e.key) {
@@ -1578,7 +1578,7 @@
     let subtitleDelay = 0; // seconds; positive = subtitles show later
 
     function changeSubtitleDelay(delta) {
-      subtitleDelay = delta === 0 ? 0 : Math.round((subtitleDelay + delta) * 10) / 10;
+      subtitleDelay = Math.round((subtitleDelay + delta) * 10) / 10;
       const label = `${subtitleDelay > 0 ? '+' : ''}${subtitleDelay.toFixed(1)}s`;
       document.getElementById('sub-delay-display').textContent = label;
       showPlayerToast(`Subtitle delay ${label}`);
@@ -1586,11 +1586,40 @@
       if (video) updateSubtitle(video.currentTime);
     }
 
-    [['sub-delay-dec', -0.1], ['sub-delay-inc', 0.1], ['sub-delay-display', 0]].forEach(([id, delta]) => {
+    [['sub-delay-dec', -0.1], ['sub-delay-inc', 0.1]].forEach(([id, delta]) => {
       document.getElementById(id).addEventListener('click', e => {
         e.stopPropagation();
         changeSubtitleDelay(delta);
       });
+    });
+
+    document.getElementById('sub-delay-display').addEventListener('click', e => {
+      e.stopPropagation();
+      const span = e.currentTarget;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = subtitleDelay.toFixed(1);
+      input.style.cssText = 'width:56px;text-align:center;background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;font:inherit';
+      span.style.display = 'none';
+      span.after(input);
+      input.select();
+
+      let done = false;
+      const finish = save => {
+        if (done) return;
+        done = true;
+        const val = parseFloat(input.value.replace(',', '.'));
+        input.remove();
+        span.style.display = 'inline-block';
+        if (save && Number.isFinite(val)) changeSubtitleDelay(val - subtitleDelay);
+      };
+      input.addEventListener('click', ev => ev.stopPropagation());
+      input.addEventListener('keydown', ev => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') finish(true);
+        if (ev.key === 'Escape') finish(false);
+      });
+      input.addEventListener('blur', () => finish(true));
     });
 
     function updateSubtitle(time) {
