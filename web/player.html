@@ -682,6 +682,14 @@
           <button class="sub-size-btn" id="sub-size-inc" title="Increase caption size (+)">+</button>
         </div>
       </div>
+      <div class="sub-size-section">
+        <div class="sub-size-label">Delay</div>
+        <div class="sub-size-controls">
+          <button class="sub-size-btn" id="sub-delay-dec" title="Show subtitles earlier (D)">-</button>
+          <span id="sub-delay-display" title="Click to reset" style="display:inline-block;min-width:56px;text-align:center;cursor:pointer">0.0s</span>
+          <button class="sub-size-btn" id="sub-delay-inc" title="Show subtitles later (A)">+</button>
+        </div>
+      </div>
     </div>
 
     <div id="quality-panel">
@@ -1283,6 +1291,11 @@
 
       document.addEventListener('keydown', e => {
         if (e.target.tagName === 'INPUT') return;
+        if ((e.code === 'KeyA' || e.code === 'KeyD') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          changeSubtitleDelay((e.code === 'KeyA' ? 1 : -1) * (e.shiftKey ? 1 : 0.1));
+          return;
+        }
         switch (e.key) {
           case ' ':
           case 'k':
@@ -1562,7 +1575,26 @@
       } catch { return 0; }
     }
 
+    let subtitleDelay = 0; // seconds; positive = subtitles show later
+
+    function changeSubtitleDelay(delta) {
+      subtitleDelay = delta === 0 ? 0 : Math.round((subtitleDelay + delta) * 10) / 10;
+      const label = `${subtitleDelay > 0 ? '+' : ''}${subtitleDelay.toFixed(1)}s`;
+      document.getElementById('sub-delay-display').textContent = label;
+      showPlayerToast(`Subtitle delay ${label}`);
+      const video = document.querySelector('video');
+      if (video) updateSubtitle(video.currentTime);
+    }
+
+    [['sub-delay-dec', -0.1], ['sub-delay-inc', 0.1], ['sub-delay-display', 0]].forEach(([id, delta]) => {
+      document.getElementById(id).addEventListener('click', e => {
+        e.stopPropagation();
+        changeSubtitleDelay(delta);
+      });
+    });
+
     function updateSubtitle(time) {
+      time -= subtitleDelay;
       if (!subtitleCues.length) { document.getElementById('subtitle-text').textContent = ''; return; }
       let lo = 0, hi = subtitleCues.length - 1, found = null;
       while (lo <= hi) {
