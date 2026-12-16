@@ -6,7 +6,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LimeTV</title>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
@@ -693,49 +692,13 @@
 
   <script>
     const FIREBASE_URL = 'https://limetv-81936-default-rtdb.firebaseio.com';
-    const SUBDL_API_KEYS = [
-      'subdl_hvUJ06ZwZGP1vmTLt7ooDsYqB32uG_iWBv2Il-JN6gw',
-      'subdl_-IfWuz1Yx0qdg3mKNf7S-2HV5FXy7xMscOSuZ9YSSiY',
-    ];
-    let subdlKeyIndex = 0; // sticks to the last key that worked
+    // Stremio's public OpenSubtitles v3 add-on: no API key, returns plain SRT files
+    const SUBS_API_URL = 'https://opensubtitles-v3.strem.io/subtitles';
 
-    // Try each key in turn (starting from the last good one) until a request succeeds.
-    // A key "fails" on network error, non-2xx HTTP, or an API-level error (status:false).
-    async function subdlSearch(baseParams, excluded = []) {
-      let lastErr = null;
-      for (let attempt = 0; attempt < SUBDL_API_KEYS.length; attempt++) {
-        const k = (subdlKeyIndex + attempt) % SUBDL_API_KEYS.length;
-        if (excluded.includes(k)) continue;
-        const params = new URLSearchParams(baseParams);
-        params.set('api_key', SUBDL_API_KEYS[k]);
-        try {
-          const res = await fetch(`${SUBDL_API_URL}/subtitles?${params.toString()}`, {
-            headers: { 'Accept': 'application/json' }
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const json = await res.json();
-          if (json && json.status === false) throw new Error(json.error || 'API error');
-          subdlKeyIndex = k;
-          return { json, keyIndex: k };
-        } catch (e) {
-          console.warn(`[Subtitles] key #${k + 1} failed:`, e.message || e);
-          lastErr = e;
-        }
-      }
-      throw lastErr || new Error('All SubDL keys failed');
-    }
-    const SUBDL_API_URL = 'https://api.subdl.com/api/v1';
-    const SUBDL_DOWNLOAD_URL = 'https://dl.subdl.com';
-
-    // App stores OpenSubtitles-style 3-letter codes; SubDL wants 2-letter uppercase
-    const SUBDL_LANG_MAP = {
-      eng: 'EN', spa: 'ES', fre: 'FR', ger: 'DE', ita: 'IT', por: 'PT',
-      rus: 'RU', jpn: 'JA', kor: 'KO', chi: 'ZH', ara: 'AR', hin: 'HI',
+    // The add-on doesn't always use the same 3-letter code as the app
+    const SUBS_LANG_ALIASES = {
+      fre: ['fre', 'fra'], ger: ['ger', 'deu'], chi: ['chi', 'zho', 'zht', 'zhe'], por: ['por', 'pob'],
     };
-    function toSubdlLang(code) {
-      const c = String(code || '').toLowerCase();
-      return SUBDL_LANG_MAP[c] || c.slice(0, 2).toUpperCase();
-    }
 
     // ── MP4 enhancer ─────────────────────────────────────────────────────────────
     const PROXY_URL = 'https://stream-patching-worker.netlify.app';
@@ -1449,48 +1412,39 @@
       }
     }
 
-    const subtitleKeyUsed = {}; // lang -> key index that produced subtitleResults[lang]
-
-    async function loadSubtitles(imdbId, lang, season, episode, index = 0, excludedKeys = []) {
+    async function loadSubtitles(imdbId, lang, season, episode, index = 0) {
       try {
         if (!subtitleResults[lang]) {
-          const params = new URLSearchParams({
-            imdb_id: imdbId.startsWith('tt') ? imdbId : `tt${imdbId}`,
-            type: (sessionData && sessionData.mediaType === 'tv') ? 'tv' : 'movie',
-            languages: toSubdlLang(lang),
-            subs_per_page: '30',
-          });
-          if (season !== undefined && season !== null) params.set('season_number', season);
-          if (episode !== undefined && episode !== null) params.set('episode_number', episode);
+          const id = imdbId.startsWith('tt') ? imdbId : `tt${imdbId}`;
+          const isTv = sessionData && sessionData.mediaType === 'tv' && season != null && episode != null;
+          const path = isTv ? `series/${id}:${+season}:${+episode}` : `movie/${id}`;
 
           let json;
           try {
-            const found = await subdlSearch(params, excludedKeys);
-            json = found.json;
-            subtitleKeyUsed[lang] = found.keyIndex;
+            const res = await fetch(`${SUBS_API_URL}/${path}.json`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            json = await res.json();
           } catch (e) {
-            console.warn('[Subtitles] all keys failed', e);
+            console.warn('[Subtitles] search failed', e);
             showPlayerToast(`Subtitle search failed (${e.message || e})`);
             return 0;
           }
-          let results = (json && Array.isArray(json.subtitles)) ? json.subtitles.filter(r => r.url) : [];
-          if (episode !== undefined && episode !== null) {
-            const single = results.filter(r => !r.full_season);
-            if (single.length) results = single;
-          }
+          const codes = SUBS_LANG_ALIASES[lang] || [lang];
+          let results = (json && Array.isArray(json.subtitles)) ? json.subtitles.filter(r => r.url && codes.includes(r.lang)) : [];
           if (!results.length) {
             console.warn('[Subtitles] no results', json);
             showPlayerToast('No subtitles found');
             return 0;
           }
           const score = r => {
-            const n = (r.release_name || r.name || '').toLowerCase();
+            const n = [r.movieReleaseName, r.subtitleFileName, r.releaseFormat].join(' ').toLowerCase();
             let s = 0;
             if (n.includes('web-dl') || n.includes('webdl')) s += 100;
             else if (n.includes('webrip')) s += 90;
             else if (n.includes('web')) s += 80;
             else if (n.includes('bluray') || n.includes('brrip') || n.includes('bdrip')) s += 70;
             if (n.includes('hdtv')) s -= 100;
+            if (/\b(cam|hdcam|ts|hdts|telesync)\b/.test(n.replace(/_/g, ' '))) s -= 200;
             return s;
           };
           results = results.map((r, i) => ({ r, i })).sort((a, b) => (score(b.r) - score(a.r)) || (a.i - b.i)).map(x => x.r);
@@ -1501,34 +1455,24 @@
         const allSubs = subtitleResults[lang];
         if (!allSubs || !allSubs.length) return 0;
 
-        const idx = Math.max(0, Math.min(index, allSubs.length - 1));
+        // If a file fails to download, move on to the next one (3 tries at most)
+        const start = Math.max(0, Math.min(index, allSubs.length - 1));
+        let idx = start, buf = null, lastErr = null;
+        for (let attempt = 0; attempt < Math.min(3, allSubs.length) && !buf; attempt++) {
+          idx = (start + attempt) % allSubs.length;
+          try {
+            const dlRes = await fetch(allSubs[idx].url);
+            if (!dlRes.ok) throw new Error(`download HTTP ${dlRes.status}`);
+            buf = await dlRes.arrayBuffer();
+          } catch (e) {
+            console.warn('[Subtitles] download failed', e);
+            lastErr = e;
+          }
+        }
+        if (!buf) throw lastErr;
         subtitleIndexes[lang] = idx;
 
-        const sub = allSubs[idx];
-        const dlUrl = /^https?:\/\//i.test(sub.url)
-          ? sub.url
-          : SUBDL_DOWNLOAD_URL + (sub.url.startsWith('/') ? '' : '/') + sub.url;
-        let dlRes;
-        try {
-          dlRes = await fetch(dlUrl);
-          if (!dlRes.ok) throw new Error(`download HTTP ${dlRes.status}`);
-        } catch (dlErr) {
-          // SubDL download links are tied to the key used for the search, so a failed
-          // download means that key is bad: drop the cached results and redo the whole
-          // search + download with the next key.
-          const bad = subtitleKeyUsed[lang];
-          const nextExcluded = (bad === undefined || excludedKeys.includes(bad)) ? excludedKeys : [...excludedKeys, bad];
-          console.warn(`[Subtitles] download failed with key #${(bad ?? -1) + 1}:`, dlErr.message || dlErr);
-          if (nextExcluded.length > excludedKeys.length && nextExcluded.length < SUBDL_API_KEYS.length) {
-            delete subtitleResults[lang];
-            return await loadSubtitles(imdbId, lang, season, episode, index, nextExcluded);
-          }
-          throw dlErr;
-        }
-        subdlKeyIndex = subtitleKeyUsed[lang] ?? subdlKeyIndex;
-        const buf = await dlRes.arrayBuffer();
-        const text = extractSubtitleFromZip(buf, season, episode);
-        subtitleCues = parseSRT(text);
+        subtitleCues = parseSRT(decodeSubtitleBytes(new Uint8Array(buf)));
         if (!subtitleCues.length) {
           showPlayerToast('Subtitle file was empty or unreadable');
           return allSubs.length;
@@ -1569,21 +1513,6 @@
       } catch {
         return new TextDecoder('windows-1252').decode(bytes);
       }
-    }
-
-    // SubDL serves zip archives; pull out the best .srt/.vtt (parseSRT can't read .ass)
-    function extractSubtitleFromZip(buf, season, episode) {
-      const files = fflate.unzipSync(new Uint8Array(buf));
-      const names = Object.keys(files).filter(n => /\.(srt|vtt)$/i.test(n)).sort();
-      if (!names.length) throw new Error('no .srt/.vtt in archive: ' + Object.keys(files).join(', '));
-      let pick = names[0];
-      if (names.length > 1 && season != null && episode != null) {
-        const s = +season, e = +episode;
-        const re = new RegExp(`(s0*${s}[ ._-]*e0*${e}(?!\\d))|((?<!\\d)0*${s}x0*${e}(?!\\d))`, 'i');
-        const m = names.find(n => re.test(n));
-        if (m) pick = m;
-      }
-      return decodeSubtitleBytes(files[pick]);
     }
 
     async function decompressGzip(buf) {
