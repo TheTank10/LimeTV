@@ -113,7 +113,7 @@ const getFebBoxHeaders = async (token: string, referer: string) => {
     'Referer': referer,
     'Accept': 'application/json, text/javascript, */*; q=0.01',
     'Accept-Language': 'en-US,en;q=0.9',
-    'Origin': 'https://www.febbox.com',
+    'Origin': 'https://www.febcloud.com',
   };
 };
 
@@ -276,7 +276,7 @@ const getFebBoxShareKey = async (
 ): Promise<string | null> => {
   try {
     // Use FebBox's direct endpoint
-    const url = `https://www.febbox.com/mbp/to_share_page?box_type=${boxType}&mid=${showboxMediaId}&json=1`;
+    const url = `https://www.febcloud.com/mbp/to_share_page?box_type=${boxType}&mid=${showboxMediaId}&json=1`;
 
     console.log('[FebBox] Getting share key from /mbp/to_share_page');
 
@@ -294,7 +294,7 @@ const getFebBoxShareKey = async (
 
     const data = await response.json();
 
-    // Expected response: {"code":1,"msg":"success","data":{"share_link":"https://www.febbox.com/share/Bp1Hw1MK"}}
+    // Expected response: {"code":1,"msg":"success","data":{"share_link":"https://www.febcloud.com/share/Bp1Hw1MK"}}
     const shareLink = data?.data?.share_link || data?.data?.link;
 
     if (!shareLink) {
@@ -302,7 +302,7 @@ const getFebBoxShareKey = async (
       return null;
     }
 
-    // Extract share key: https://www.febbox.com/share/Bp1Hw1MK -> Bp1Hw1MK
+    // Extract share key: https://www.febcloud.com/share/Bp1Hw1MK -> Bp1Hw1MK
     const shareKey = shareLink.split('/').pop();
 
     console.log('[FebBox] Got share key:', shareKey);
@@ -322,7 +322,7 @@ const extractFidFromHtml = async (
   headers: HeadersInit
 ): Promise<string | null> => {
   try {
-    const htmlUrl = `https://www.febbox.com/share/${febboxShareKey}`;
+    const htmlUrl = `https://www.febcloud.com/share/${febboxShareKey}`;
 
     const response = await fetch(htmlUrl, { headers });
     if (!response.ok) {
@@ -538,7 +538,7 @@ export const getFebBoxStreamDirect = async (
     }
 
     const token = validTokens[0];
-    const shareUrl = `https://www.febbox.com/share/${febboxShareKey}`;
+    const shareUrl = `https://www.febcloud.com/share/${febboxShareKey}`;
     const headers = await getFebBoxHeaders(token, shareUrl);
 
     console.log('[FebBox Direct] Starting:', { shareKey: febboxShareKey, type, season, episode });
@@ -547,7 +547,7 @@ export const getFebBoxStreamDirect = async (
 
     // Check if single file or folder
     const rootResponse = await fetch(
-      `https://www.febbox.com/file/file_share_list?page=1&share_key=${febboxShareKey}&pwd=&parent_id=0&is_html=0`,
+      `https://www.febcloud.com/file/file_share_list?page=1&share_key=${febboxShareKey}&pwd=&parent_id=0&is_html=0`,
       { headers }
     );
 
@@ -589,7 +589,7 @@ export const getFebBoxStreamDirect = async (
       try {
         console.log('[FebBox Direct] Attempting to fetch web_player config from /file/player via axios...');
         const playerResponse = await axios.post(
-          'https://www.febbox.com/file/player',
+          'https://www.febcloud.com/file/player',
           `fid=${fid}&share_key=${febboxShareKey}`,
           {
             headers: {
@@ -609,7 +609,7 @@ export const getFebBoxStreamDirect = async (
 
       if (!qualityHtml) {
         const mediaResponse = await fetch(
-          `https://www.febbox.com/console/video_quality_list?fid=${fid}&share_key=${febboxShareKey}`,
+          `https://www.febcloud.com/console/video_quality_list?fid=${fid}&share_key=${febboxShareKey}`,
           { headers }
         );
         if (mediaResponse.ok) {
@@ -647,7 +647,7 @@ export const getFebBoxStreamDirect = async (
 
       for (let page = 1; page <= maxPages; page++) {
         const pageResponse = await fetch(
-          `https://www.febbox.com/file/file_share_list?page=${page}&share_key=${febboxShareKey}&pwd=&parent_id=0&is_html=0`,
+          `https://www.febcloud.com/file/file_share_list?page=${page}&share_key=${febboxShareKey}&pwd=&parent_id=0&is_html=0`,
           { headers }
         );
 
@@ -675,7 +675,7 @@ export const getFebBoxStreamDirect = async (
 
       // Get files from season folder
       const seasonResponse = await fetch(
-        `https://www.febbox.com/file/file_share_list?share_key=${febboxShareKey}&pwd=&parent_id=${seasonFolder.fid}&is_html=0`,
+        `https://www.febcloud.com/file/file_share_list?share_key=${febboxShareKey}&pwd=&parent_id=${seasonFolder.fid}&is_html=0`,
         { headers }
       );
 
@@ -723,7 +723,7 @@ export const getFebBoxStreamDirect = async (
     try {
       console.log('[FebBox Direct] Attempting to fetch web_player config from /file/player via axios for fid:', targetFile.fid);
       const playerResponse = await axios.post(
-        'https://www.febbox.com/file/player',
+        'https://www.febcloud.com/file/player',
         `fid=${targetFile.fid}&share_key=${febboxShareKey}`,
         {
           headers: {
@@ -744,7 +744,7 @@ export const getFebBoxStreamDirect = async (
     if (!qualityHtml) {
       try {
         const mediaResponse = await fetch(
-          `https://www.febbox.com/console/video_quality_list?fid=${targetFile.fid}&share_key=${febboxShareKey}`,
+          `https://www.febcloud.com/console/video_quality_list?fid=${targetFile.fid}&share_key=${febboxShareKey}`,
           { headers }
         );
         if (mediaResponse.ok) {
@@ -1152,7 +1152,7 @@ export const validateFebBoxToken = async (
   console.log('[validateFebBoxToken] START. Token snippet:', cleanToken.slice(0, 15) + '...' + cleanToken.slice(-10));
 
   try {
-    const url = 'https://www.febbox.com/console/user_traffic_query';
+    const url = 'https://www.febcloud.com/console/user_traffic_query';
     const OSS_GROUP = await getSelectedServer();
     const cookieString = `ui=${cleanToken}; oss_group=${OSS_GROUP}`;
 
@@ -1165,8 +1165,8 @@ export const validateFebBoxToken = async (
       'Accept-Language': 'en-US,en;q=0.9',
       'Cookie': cookieString,
       'User-Agent': userAgent,
-      'Referer': 'https://www.febbox.com/',
-      'Origin': 'https://www.febbox.com',
+      'Referer': 'https://www.febcloud.com/',
+      'Origin': 'https://www.febcloud.com',
       'x-requested-with': 'XMLHttpRequest',
     };
 

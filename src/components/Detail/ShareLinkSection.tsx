@@ -14,7 +14,7 @@ interface DetailShareLinkSectionProps {
 
 const extractShareKey = (input: string): string => {
   const trimmed = input.trim();
-  const shareMatch = trimmed.match(/febbox\.com\/share\/([^/?#]+)/i);
+  const shareMatch = trimmed.match(/(?:febbox|febcloud)\.com\/share\/([^/?#]+)/i);
   if (shareMatch) {
     return shareMatch[1];
   }

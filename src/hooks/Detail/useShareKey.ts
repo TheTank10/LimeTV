@@ -53,7 +53,7 @@ export const useShareKey = ({ itemId, mediaType, selectedSeason }: UseShareKeyPa
     const trimmed = input.trim();
     
     // If it's a URL, extract the share key
-    const urlMatch = trimmed.match(/febbox\.com\/share\/([a-zA-Z0-9]+)/);
+    const urlMatch = trimmed.match(/(?:febbox|febcloud)\.com\/share\/([a-zA-Z0-9]+)/);
     if (urlMatch) {
       return urlMatch[1];
     }

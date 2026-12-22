@@ -82,8 +82,8 @@ export const FebBoxResolverModal: React.FC = () => {
 
         // Set cookies in WebKit
         try {
-          document.cookie = "ui=" + "${currentTask.token}" + "; path=/; domain=.febbox.com; SameSite=None; Secure";
-          document.cookie = "oss_group=" + "${currentTask.server}" + "; path=/; domain=.febbox.com; SameSite=None; Secure";
+          document.cookie = "ui=" + "${currentTask.token}" + "; path=/; domain=.febcloud.com; SameSite=None; Secure";
+          document.cookie = "oss_group=" + "${currentTask.server}" + "; path=/; domain=.febcloud.com; SameSite=None; Secure";
         } catch(e) {}
 
         if (window.__isResolvingStream) return;
@@ -253,8 +253,8 @@ export const FebBoxResolverModal: React.FC = () => {
 
   const cookieHeader = `ui=${task.token}; oss_group=${task.server};`;
   const injectedCookieScript = `
-    document.cookie = "ui=${task.token}; path=/; domain=.febbox.com; SameSite=None; Secure";
-    document.cookie = "oss_group=${task.server}; path=/; domain=.febbox.com; SameSite=None; Secure";
+    document.cookie = "ui=${task.token}; path=/; domain=.febcloud.com; SameSite=None; Secure";
+    document.cookie = "oss_group=${task.server}; path=/; domain=.febcloud.com; SameSite=None; Secure";
     true;
   `;
 
@@ -262,14 +262,14 @@ export const FebBoxResolverModal: React.FC = () => {
     <WebView
       ref={webViewRef}
       source={{
-        uri: `https://www.febbox.com/share/${task.shareKey}`,
+        uri: `https://www.febcloud.com/share/${task.shareKey}`,
         headers: {
           Cookie: cookieHeader,
         },
       }}
       injectedJavaScriptBeforeContentLoaded={injectedCookieScript}
       onShouldStartLoadWithRequest={(request: any) => {
-        if (request.url.startsWith('febbox://')) {
+        if (request.url.startsWith('febbox://') || request.url.startsWith('febcloud://')) {
           console.log('[FebBoxResolverModal] Blocking deep link:', request.url);
           return false;
         }
