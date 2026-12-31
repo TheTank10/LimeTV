@@ -417,6 +417,32 @@ export const extractStreamFromHtml = (
   // Unescape JSON escaped slashes (\/ -> /)
   const unescapedHtml = qualityHtml.replace(/\\\//g, '/');
 
+  // 0. MP4 first, even when HLS exists: 720p > 1080p > ORG > anything else (check the path, not the query)
+  try {
+    const allSources = JSON.parse(
+      unescapedHtml.match(/var\s+sources\s*=\s*(\[[\s\S]*?\]);/i)?.[1] || '[]'
+    ) as Array<{ label?: string; file?: string }>;
+    const mp4s = allSources.filter(s => {
+      const path = s.file?.split('?')[0].toLowerCase() || '';
+      return path.endsWith('.mp4') && !path.includes('vip_only');
+    });
+    const mp4 = ['720p', '1080p', 'org']
+      .map(q => mp4s.find(s => s.label?.toLowerCase() === q))
+      .find(Boolean) || mp4s[0];
+    if (mp4?.file) {
+      return {
+        success: true,
+        streamUrl: mp4.file,
+        streamType: 'mp4',
+        quality: mp4.label || 'MP4',
+        size: fileSize,
+        shareKey,
+      };
+    }
+  } catch (e) {
+    console.warn('[FebBox Direct] Failed to parse sources array JSON:', e);
+  }
+
   // 1. Try explicit var m3u8_url = "..." variable definition
   const m3u8VarMatch = unescapedHtml.match(/var\s+m3u8_url\s*=\s*['"](https?:\/\/[^'"]*(?:hls|\.m3u8)[^'"]*)['"]/i);
   if (m3u8VarMatch) {
@@ -445,24 +471,6 @@ export const extractStreamFromHtml = (
           streamUrl: autoOrHls.file,
           streamType: 'hls',
           quality: autoOrHls.label || 'Master (Adaptive)',
-          size: fileSize,
-          shareKey,
-        };
-      }
-      // No HLS: MP4 fallback, 720p > 1080p > ORG > anything else (check the path, not the query)
-      const mp4s = sourcesList.filter(s => {
-        const path = s.file?.split('?')[0].toLowerCase() || '';
-        return path.endsWith('.mp4') && !path.includes('vip_only');
-      });
-      const mp4 = ['720p', '1080p', 'org']
-        .map(q => mp4s.find(s => s.label?.toLowerCase() === q))
-        .find(Boolean) || mp4s[0];
-      if (mp4?.file) {
-        return {
-          success: true,
-          streamUrl: mp4.file,
-          streamType: 'mp4',
-          quality: mp4.label || 'MP4',
           size: fileSize,
           shareKey,
         };
