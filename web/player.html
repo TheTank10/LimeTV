@@ -832,8 +832,14 @@
           if (data.cookie) s += `&x=${encodeURIComponent(data.cookie)}`;
           return s;
         };
-        video.src = src();
+        // Play directly first; only go through the enhancer if the browser rejects the file
+        const fallback = () => {
+          video.src = src();
+          video.addEventListener('loadedmetadata', onReady, { once: true });
+        };
+        video.addEventListener('error', fallback, { once: true });
         video.addEventListener('loadedmetadata', onReady, { once: true });
+        video.src = data.streamUrl;
       } else if (Hls.isSupported()) {
         hls = new Hls({ enableWorker: true });
         hls.loadSource(data.streamUrl);
